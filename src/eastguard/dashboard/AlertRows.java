@@ -12,8 +12,8 @@ import java.util.stream.Collectors;
  * with committed actions and refused proposals told apart in the {@code stage} column.
  */
 public final class AlertRows {
-    public static final String COMMITTED = "✔ COMMITTED";
-    public static final String PROPOSED = "… PROPOSED (refused)";
+    public static final String COMMITTED = "[COMMITTED]";
+    public static final String PROPOSED = "[PROPOSED] (refused)";
 
     /** One row; {@code target} is the trusted attribution (workload identity or IP), never a claimed name. */
     public record Row(String time, String stage, String action, String target, int score, String signals,

@@ -7,7 +7,6 @@ import eastguard.tokensvc.TlsContextFactory;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.FlowLayout;
-import java.awt.Font;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -65,7 +64,10 @@ public final class DashboardApp {
             RmiSupport.configureJvm(null);
             api = ConsoleApi.rmi(new ControlClient(cfg.control(), TlsContextFactory.create(cfg.tls())));
         }
-        SwingUtilities.invokeLater(() -> show(cfg, api, clock, scenarios, scenario));
+        SwingUtilities.invokeLater(() -> {
+            ConsoleTheme.install();
+            show(cfg, api, clock, scenarios, scenario);
+        });
     }
 
     private static void show(DashboardConfig cfg, ConsoleApi api, Clock clock, List<FixtureScenarios.Scenario> scenarios,
@@ -78,27 +80,7 @@ public final class DashboardApp {
         JFrame frame = new JFrame("EastGuard console" + (cfg.profile() == DashboardConfig.Profile.DEMO
                 ? " (DEMO FIXTURES)" : " (" + cfg.control().principal() + ")"));
         frame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-        JPanel top = new JPanel(new BorderLayout());
-        top.add(banner(model), BorderLayout.CENTER);
-        if (cfg.profile() == DashboardConfig.Profile.DEMO) {
-            JPanel pick = new JPanel(new FlowLayout(FlowLayout.LEFT));
-            JComboBox<FixtureScenarios.Scenario> box = new JComboBox<>(scenarios.toArray(new FixtureScenarios.Scenario[0]));
-            box.addActionListener(e -> {
-                scenario.set((FixtureScenarios.Scenario) box.getSelectedItem());
-                controller.refresh();
-            });
-            pick.add(new JLabel("Labeled fixture scenario:"));
-            pick.add(box);
-            top.add(pick, BorderLayout.SOUTH);
-        }
-        JTabbedPane tabs = new JTabbedPane();
-        tabs.addTab("Topology", new JScrollPane(new TopologyPanel(model)));
-        tabs.addTab("Alerts", new AlertTable(model));
-        tabs.addTab("Policy and learning", new PolicyEditor(model, controller));
-        tabs.addTab("Quarantine", new QuarantinePanel(model, controller));
-        tabs.addTab("Audit", audit(model));
-        frame.getContentPane().add(top, BorderLayout.NORTH);
-        frame.getContentPane().add(tabs, BorderLayout.CENTER);
+        frame.setContentPane(createRootPanel(cfg, model, controller, scenarios, scenario));
         frame.setSize(1200, 780);
         frame.setLocationByPlatform(true);
 
@@ -115,36 +97,81 @@ public final class DashboardApp {
         frame.setVisible(true);
     }
 
-    /** Connection, staleness, role and the last action, in words and symbols as well as colour. */
+    /** Builds the main console content panel (status banner, demo picker, and tabbed views). */
+    public static JPanel createRootPanel(DashboardConfig cfg, ConsoleModel model, DashboardController controller,
+            List<FixtureScenarios.Scenario> scenarios, AtomicReference<FixtureScenarios.Scenario> scenario) {
+        JPanel root = new JPanel(new BorderLayout());
+        root.setBackground(ConsoleTheme.BG);
+        JPanel top = new JPanel(new BorderLayout());
+        top.setBackground(ConsoleTheme.SURFACE);
+        top.add(banner(model), BorderLayout.CENTER);
+        if (cfg.profile() == DashboardConfig.Profile.DEMO) {
+            JPanel pick = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 6));
+            pick.setBackground(ConsoleTheme.SURFACE);
+            pick.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, 1, 0, ConsoleTheme.BORDER),
+                    BorderFactory.createEmptyBorder(2, 6, 2, 6)));
+            JComboBox<FixtureScenarios.Scenario> box = new JComboBox<>(scenarios.toArray(new FixtureScenarios.Scenario[0]));
+            ConsoleTheme.styleComboBox(box);
+            box.addActionListener(e -> {
+                scenario.set((FixtureScenarios.Scenario) box.getSelectedItem());
+                controller.refresh();
+            });
+            JLabel scenarioLabel = new JLabel("Labeled fixture scenario:");
+            scenarioLabel.setForeground(ConsoleTheme.TEXT_MUTED);
+            pick.add(scenarioLabel);
+            pick.add(box);
+            top.add(pick, BorderLayout.SOUTH);
+        }
+        JTabbedPane tabs = new JTabbedPane();
+        ConsoleTheme.styleTabbedPane(tabs);
+        JScrollPane topologyScroll = new JScrollPane(new TopologyPanel(model));
+        ConsoleTheme.styleScrollPane(topologyScroll);
+        topologyScroll.setBorder(BorderFactory.createEmptyBorder());
+        tabs.addTab("Topology", topologyScroll);
+        tabs.addTab("Alerts", new AlertTable(model));
+        tabs.addTab("Policy and learning", new PolicyEditor(model, controller));
+        tabs.addTab("Quarantine", new QuarantinePanel(model, controller));
+        tabs.addTab("Audit", audit(model));
+        root.add(top, BorderLayout.NORTH);
+        root.add(tabs, BorderLayout.CENTER);
+        return root;
+    }
+
+    /** Connection, staleness, role and the last action, in words and plain-ASCII tags as well as colour. */
     private static JLabel banner(ConsoleModel model) {
         JLabel l = new JLabel();
         l.setOpaque(true);
-        l.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
-        l.setFont(l.getFont().deriveFont(Font.BOLD, 14f));
+        l.setBackground(ConsoleTheme.SURFACE);
+        l.setForeground(ConsoleTheme.TEXT);
+        l.setFont(ConsoleTheme.FONT_TITLE);
         Runnable update = () -> {
             ConsoleSnapshot d = model.data();
             String when = d == null ? "never" : Instant.ofEpochMilli(d.fetchedAtMillis()).toString();
             String state = switch (model.connection()) {
-                case CONNECTED -> "● CONNECTED";
-                case CONNECTING -> "… CONNECTING";
-                case STALE -> "⚠ STALE: data from " + when + "; edits disabled";
-                case DISCONNECTED -> "✖ DISCONNECTED: data from " + when + "; edits disabled";
+                case CONNECTED -> "[OK] CONNECTED";
+                case CONNECTING -> "[..] CONNECTING";
+                case STALE -> "[STALE] data from " + when + "; edits disabled";
+                case DISCONNECTED -> "[DISCONNECTED] data from " + when + "; edits disabled";
             };
             l.setText(state + "  |  " + model.connectionDetail() + "  |  role " + model.role()
                     + (model.lastAction().isEmpty() ? "" : "  |  " + model.lastAction()));
-            l.setBackground(model.demo() ? new Color(0xe1f5fe) : switch (model.connection()) {
-                case CONNECTED -> new Color(0xe8f5e9);
-                case CONNECTING -> new Color(0xeeeeee);
-                case STALE -> new Color(0xfff8e1);
-                case DISCONNECTED -> new Color(0xffebee);
-            });
+            Color indicator = model.demo() ? ConsoleTheme.ACCENT : switch (model.connection()) {
+                case CONNECTED -> ConsoleTheme.STATUS_OK;
+                case CONNECTING -> ConsoleTheme.BORDER;
+                case STALE -> ConsoleTheme.STATUS_WARN;
+                case DISCONNECTED -> ConsoleTheme.STATUS_ALERT;
+            };
+            l.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 4, 1, 0, indicator),
+                    BorderFactory.createEmptyBorder(10, 14, 10, 14)));
         };
         model.onChange(update);
         update.run();
         return l;
     }
 
-    private static JScrollPane audit(ConsoleModel model) {
+    private static JPanel audit(ConsoleModel model) {
         RowTableModel<Dto.AuditEntry> rows = new RowTableModel<>(new String[] {"Revision", "Time (UTC)", "Actor", "Role",
                 "Operation", "Request ID", "Detail", "Reason", "Outcome"}, (e, c) -> switch (c) {
                     case 0 -> e.revision();
@@ -158,6 +185,28 @@ public final class DashboardApp {
                     default -> e.outcome();
                 });
         model.onChange(() -> rows.setRows(model.data() == null ? List.of() : model.data().dashboard().audit()));
-        return new JScrollPane(new JTable(rows));
+        JTable table = new JTable(rows);
+        ConsoleTheme.styleTable(table);
+        var mono = ConsoleTheme.paddedCellRenderer(true);
+        table.getColumnModel().getColumn(0).setCellRenderer(mono);
+        table.getColumnModel().getColumn(1).setCellRenderer(mono);
+        table.getColumnModel().getColumn(5).setCellRenderer(mono);
+        table.getColumnModel().getColumn(0).setPreferredWidth(86);
+        table.getColumnModel().getColumn(1).setPreferredWidth(205);
+        table.getColumnModel().getColumn(2).setPreferredWidth(95);
+        table.getColumnModel().getColumn(3).setPreferredWidth(80);
+        table.getColumnModel().getColumn(4).setPreferredWidth(110);
+        table.getColumnModel().getColumn(5).setPreferredWidth(125);
+        table.getColumnModel().getColumn(6).setPreferredWidth(220);
+        table.getColumnModel().getColumn(7).setPreferredWidth(140);
+        table.getColumnModel().getColumn(8).setPreferredWidth(95);
+
+        JScrollPane scroll = new JScrollPane(table);
+        ConsoleTheme.styleScrollPane(scroll);
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setBackground(ConsoleTheme.BG);
+        panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        panel.add(scroll, BorderLayout.CENTER);
+        return panel;
     }
 }

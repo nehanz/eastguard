@@ -82,6 +82,7 @@ src/eastguard/dashboard/AlertTable.java
 src/eastguard/dashboard/ConsoleApi.java
 src/eastguard/dashboard/ConsoleModel.java
 src/eastguard/dashboard/ConsoleSnapshot.java
+src/eastguard/dashboard/ConsoleTheme.java
 src/eastguard/dashboard/ConsoleWorker.java
 src/eastguard/dashboard/DashboardApp.java
 src/eastguard/dashboard/DashboardConfig.java

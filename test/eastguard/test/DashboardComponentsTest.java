@@ -9,15 +9,31 @@ import eastguard.common.Selector;
 import eastguard.control.Dto;
 import eastguard.control.Role;
 import eastguard.dashboard.AlertRows;
+import eastguard.dashboard.AlertTable;
 import eastguard.dashboard.ConsoleApi;
+import eastguard.dashboard.ConsoleModel;
 import eastguard.dashboard.ConsoleSnapshot;
+import eastguard.dashboard.ConsoleTheme;
+import eastguard.dashboard.ConsoleWorker;
+import eastguard.dashboard.DashboardController;
 import eastguard.dashboard.FixtureScenarios;
+import eastguard.dashboard.PolicyEditor;
+import eastguard.dashboard.QuarantinePanel;
 import eastguard.dashboard.TopologyModel;
+import eastguard.dashboard.TopologyPanel;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.JPanel;
 
 /**
  * Tests for dashboard domain models and demo fixtures:
@@ -126,5 +142,101 @@ public final class DashboardComponentsTest {
         Dto.MutationResult r = api.quarantine("req", List.of(Selector.identity("web-01")), Duration.ofMinutes(5), "test");
         assertEquals(Dto.ErrorCode.UNAVAILABLE, r.error());
         assertFalse(r.ok(), "mutation not ok");
+    }
+
+    public void testNoEmojisInDashboardLabels() {
+        assertAscii(TopologyModel.QUARANTINED);
+        assertAscii(TopologyModel.DENIALS);
+        assertAscii(AlertRows.COMMITTED);
+        assertAscii(AlertRows.PROPOSED);
+        for (TopologyModel.LinkKind kind : TopologyModel.LinkKind.values()) {
+            assertAscii(kind.symbol);
+            assertAscii(kind.label);
+        }
+    }
+
+    public void testThemeAndViewsPaintCleanly() throws Exception {
+        ExecutorService ui = Executors.newSingleThreadExecutor(r -> new Thread(r, "test-edt"));
+        ConsoleWorker worker = new ConsoleWorker(ui);
+        try {
+            List<FixtureScenarios.Scenario> scenarios = FixtureScenarios.all(FIXED);
+            AtomicReference<FixtureScenarios.Scenario> active = new AtomicReference<>(scenarios.get(0));
+            AtomicLong nanos = new AtomicLong(1_000_000_000L);
+            ConsoleModel model = new ConsoleModel(() -> Thread.currentThread().getName().equals("test-edt"));
+            DashboardController controller = new DashboardController(model, FixtureScenarios.api(active::get), worker,
+                    FIXED, nanos::get, new DashboardController.Timing(Duration.ofSeconds(1), Duration.ofSeconds(4)));
+
+            AtomicReference<TopologyPanel> topoRef = new AtomicReference<>();
+            AtomicReference<AlertTable> alertRef = new AtomicReference<>();
+            AtomicReference<PolicyEditor> policyRef = new AtomicReference<>();
+            AtomicReference<QuarantinePanel> quarantineRef = new AtomicReference<>();
+            ui.submit(() -> {
+                ConsoleTheme.install();
+                topoRef.set(new TopologyPanel(model));
+                alertRef.set(new AlertTable(model));
+                policyRef.set(new PolicyEditor(model, controller));
+                quarantineRef.set(new QuarantinePanel(model, controller));
+            }).get(5, TimeUnit.SECONDS);
+
+            // Paint initial CONNECTING / empty state
+            paintOnUi(ui, topoRef.get(), alertRef.get(), policyRef.get(), quarantineRef.get());
+
+            // Paint all 3 fixture scenarios
+            for (FixtureScenarios.Scenario scenario : scenarios) {
+                active.set(scenario);
+                ui.submit(controller::refresh).get(5, TimeUnit.SECONDS);
+                long deadline = System.nanoTime() + 5_000_000_000L;
+                while (ui.submit(() -> model.connection() != ConsoleModel.Connection.CONNECTED
+                        || model.data() == null
+                        || !model.connectionDetail().contains(scenario.label())).get(5, TimeUnit.SECONDS)) {
+                    if (System.nanoTime() >= deadline) {
+                        throw new AssertionError("timed out waiting for scenario " + scenario.label());
+                    }
+                    Thread.sleep(10);
+                }
+                paintOnUi(ui, topoRef.get(), alertRef.get(), policyRef.get(), quarantineRef.get());
+            }
+
+            // Paint STALE state overlay
+            nanos.addAndGet(Duration.ofSeconds(10).toNanos());
+            ui.submit(controller::tick).get(5, TimeUnit.SECONDS);
+            paintOnUi(ui, topoRef.get(), alertRef.get(), policyRef.get(), quarantineRef.get());
+
+            assertEquals(ConsoleTheme.BG, topoRef.get().getBackground());
+            assertEquals(ConsoleTheme.BG, alertRef.get().getBackground());
+            assertEquals(ConsoleTheme.BG, policyRef.get().getBackground());
+            assertEquals(ConsoleTheme.BG, quarantineRef.get().getBackground());
+        } finally {
+            worker.close();
+            ui.shutdownNow();
+            ui.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private static void paintOnUi(ExecutorService ui, JPanel... panels) throws Exception {
+        ui.submit(() -> {
+            for (JPanel p : panels) {
+                p.setSize(960, 560);
+                p.doLayout();
+                BufferedImage img = new BufferedImage(960, 560, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g = img.createGraphics();
+                try {
+                    p.paint(g);
+                } finally {
+                    g.dispose();
+                }
+                if (p instanceof TopologyPanel) {
+                    assertEquals(ConsoleTheme.BG.getRGB(), img.getRGB(2, 2));
+                }
+            }
+        }).get(5, TimeUnit.SECONDS);
+    }
+
+    private static void assertAscii(String text) {
+        assertFalse(text == null || text.isBlank(), "label must not be blank");
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            assertTrue(c >= 0x20 && c <= 0x7e, "expected plain ASCII without emojis in: " + text);
+        }
     }
 }

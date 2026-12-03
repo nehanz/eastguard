@@ -26,10 +26,10 @@ public record TopologyModel(List<Node> workloads, List<Node> services, List<Link
     public static final String BLAST_RADIUS_LABEL = "potential blast radius (allowed by policy; not observed compromise)";
 
     public enum LinkKind {
-        APPROVED("✔", "approved"),
-        CANDIDATE("?", "candidate (observed in pilot, not approved)"),
-        DENIED("✖", "denied"),
-        BLAST_RADIUS("⚠", BLAST_RADIUS_LABEL);
+        APPROVED("[OK]", "approved"),
+        CANDIDATE("[?]", "candidate (observed in pilot, not approved)"),
+        DENIED("[X]", "denied"),
+        BLAST_RADIUS("[!]", BLAST_RADIUS_LABEL);
 
         public final String symbol;
         public final String label;
@@ -56,8 +56,8 @@ public record TopologyModel(List<Node> workloads, List<Node> services, List<Link
     public record Link(Edge edge, LinkKind kind) {
     }
 
-    public static final String QUARANTINED = "⛔ QUARANTINED";
-    public static final String DENIALS = "✖ DENIALS (alert)";
+    public static final String QUARANTINED = "[QUARANTINED]";
+    public static final String DENIALS = "[DENIALS] (alert)";
 
     public TopologyModel {
         workloads = List.copyOf(workloads);
