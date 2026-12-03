@@ -18,7 +18,9 @@ jar --create --file (Join-Path $dist 'eastguard-dashboard.jar') --main-class eas
     -C out eastguard/dashboard `
     -C out eastguard/control `
     -C out eastguard/common `
-    -C out eastguard/handlers
+    -C out eastguard/handlers `
+    -C out eastguard/tokensvc `
+    -C out eastguard/bus
 
 jar --create --file (Join-Path $dist 'eastguard-server.jar') `
     -C out eastguard/gateway `

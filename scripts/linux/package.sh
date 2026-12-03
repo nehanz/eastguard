@@ -18,7 +18,9 @@ jar --create --file dist/eastguard-dashboard.jar --main-class eastguard.dashboar
     -C out eastguard/dashboard \
     -C out eastguard/control \
     -C out eastguard/common \
-    -C out eastguard/handlers
+    -C out eastguard/handlers \
+    -C out eastguard/tokensvc \
+    -C out eastguard/bus
 
 # 2. Backend Daemons (Gateway, Control Plane, Token Service, Threat Detector, Bus)
 jar --create --file dist/eastguard-server.jar \
